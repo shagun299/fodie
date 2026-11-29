@@ -1100,6 +1100,11 @@
     return items;
   }
 
+  function stockLimit(item){return item&&item.stockQuantity!==null&&item.stockQuantity!==undefined?Math.max(0,Number(item.stockQuantity)||0):null;}
+  function stockMessage(item){const limit=stockLimit(item);return limit===0?"Sold out":limit!==null&&limit<=5?"Only "+limit+" left":"";}
+  function cartStockAvailable(item,requested){const limit=stockLimit(item);return limit===null||requested<=limit;}
+  function stockGuard(item,requested){const limit=stockLimit(item);if(limit!==null&&requested>limit){showToast(limit===0?item.name+" is sold out.": "Only "+limit+" "+item.name+" available.", "error");return false;}return true;}
+
   const menuCardCache = new Map();
 
   function renderMenu() {
@@ -1157,6 +1162,15 @@
       $("[data-price]", card).textContent = money(item.price);
       $("[data-original]", card).textContent = money(item.originalPrice);
       $("[data-badge]", card).textContent = item.badge || "";
+      const stockLimitValue=stockLimit(item),stockLabel=stockMessage(item);
+      let stockNotice=$("[data-stock-notice]",card);
+      if(!stockNotice){stockNotice=document.createElement("p");stockNotice.className="dish-stock-notice";stockNotice.dataset.stockNotice="";const badgeLine=$("[data-badge]",card);badgeLine.parentNode.insertBefore(stockNotice,badgeLine);}
+      stockNotice.textContent=stockLabel;stockNotice.hidden=!stockLabel;
+      const soldOut=stockLimitValue===0;
+      const addControl=$("[data-add]",card),customizeControl=$("[data-customize]",card);
+      addControl.disabled=soldOut;customizeControl.disabled=soldOut;
+      addControl.classList.toggle("is-stock-disabled",soldOut);customizeControl.classList.toggle("is-stock-disabled",soldOut);
+      addControl.innerHTML=soldOut?'<span aria-hidden="true">×</span> Sold out':'<span aria-hidden="true">＋</span> Add';
       const favourite = $("[data-favourite]", card);
       const saved = state.favourites.includes(item.id);
       favourite.classList.toggle("is-saved", saved);
@@ -1302,6 +1316,7 @@
       preferences,
       note: $("#customizerNote").value.trim()
     };
+    if(!stockGuard(item,(state.cart[id]||0)+state.customizerQuantity))return;
     state.cart[id] = Math.min(20, (state.cart[id] || 0) + state.customizerQuantity);
     saveStore(STORAGE.cart, state.cart);
     saveStore("foodiehub.customizations.v1", state.customizations);
@@ -1323,6 +1338,7 @@
   }
 
   function addToCart(id, button) {
+    const item=state.menu.find(product=>product.id===id);if(!item||!stockGuard(item,(state.cart[id]||0)+1))return;
     state.cart[id] = (state.cart[id] || 0) + 1;
     saveStore(STORAGE.cart, state.cart);
     renderCart();
@@ -1376,7 +1392,7 @@
   function changeQuantity(id, change) {
     const next = (state.cart[id] || 0) + change;
     if (next <= 0) delete state.cart[id];
-    else state.cart[id] = Math.min(20, next);
+    else {const item=state.menu.find(product=>product.id===id);if(!item||!stockGuard(item,next))return;state.cart[id] = Math.min(20, next);}
     saveStore(STORAGE.cart, state.cart);
     renderCart();
   }
@@ -1434,6 +1450,7 @@
 
   function renderCart() {
     const bill = calculateBill();
+    bill.lines.forEach(line=>{const limit=stockLimit(line);if(limit!==null&&line.quantity>limit){state.cart[line.id]=limit;}});
     const count = bill.lines.reduce((sum, item) => sum + item.quantity, 0);
     $("#cartCount").textContent = count;
     const mobileCartCount = $("#mobileCartCount");
